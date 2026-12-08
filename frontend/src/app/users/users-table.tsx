@@ -17,11 +17,11 @@ type UserRow = {
   pending: boolean;
 };
 
-const ROLE_HELP = {
-  viewer: "Browse, preview, download",
-  editor: "+ upload, edit, folders",
-  admin: "+ users, delete, backups",
-};
+const ROLES = [
+  { key: "viewer", label: "Viewer", can: "Watch, search and download clips", style: "bg-slate-700" },
+  { key: "editor", label: "Editor", can: "Viewer + upload clips, edit details, tags and folders", style: "bg-blue-600" },
+  { key: "admin", label: "Admin", can: "Editor + approve people, change roles, trash clips, backups, Admin panel", style: "bg-violet-600" },
+] as const;
 
 export function UsersTable({ currentUserId, allowedDomains }: { currentUserId: number; allowedDomains: string[] }) {
   const [users, setUsers] = useState<UserRow[] | null>(null);
@@ -52,6 +52,14 @@ export function UsersTable({ currentUserId, allowedDomains }: { currentUserId: n
         {allowedDomains.length ? <>People with a Google account at <b>{allowedDomains.map((d) => `@${d}`).join(", ")}</b> can sign in with Google and start as <b>viewer</b>.</> : <>Google sign-in is turned off (no allowed email domain configured).</>}
         New sign-ups appear at the top as <b>Waiting for approval</b>: click Approve and they can sign in straight away (no email needed). Changing a role or deactivating signs that person out immediately.
       </div>
+      <div className="grid gap-2 border-b border-slate-100 px-5 py-4 sm:grid-cols-3">
+        {ROLES.map((role) => (
+          <div key={role.key} className="rounded-lg border border-slate-100 bg-slate-50 px-3 py-2.5">
+            <span className={`rounded px-1.5 py-0.5 text-[11px] font-semibold text-white ${role.style}`}>{role.label}</span>
+            <p className="mt-1.5 text-xs leading-5 text-slate-600">{role.can}</p>
+          </div>
+        ))}
+      </div>
       {error && <p role="alert" className="border-b border-red-100 bg-red-50 px-5 py-3 text-sm text-red-700">{error}</p>}
       {!users ? <p className="p-8 text-center text-sm text-slate-500">Loading users…</p> : (
         <div className="overflow-x-auto">
@@ -77,11 +85,21 @@ export function UsersTable({ currentUserId, allowedDomains }: { currentUserId: n
                   </td>
                   <td className="px-3 py-3 text-xs text-slate-600">{user.signInMethods.map((method) => method === "google" ? "Google" : "Password").join(" + ") || "—"}</td>
                   <td className="px-3 py-3">
-                    <select aria-label={`Role for ${user.username}`} disabled={busyId === user.id} value={user.role}
-                      onChange={(event) => void update(user, { role: event.target.value as UserRow["role"] })}
-                      className="rounded-md border border-slate-200 bg-white px-2 py-1.5 text-xs">
-                      {(["viewer", "editor", "admin"] as const).map((role) => <option key={role} value={role}>{role} — {ROLE_HELP[role]}</option>)}
-                    </select>
+                    <div role="radiogroup" aria-label={`Role for ${user.displayName || user.username}`} className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+                      {ROLES.map((role) => {
+                        const selected = user.role === role.key;
+                        return (
+                          <button key={role.key} type="button" role="radio" aria-checked={selected} title={role.can}
+                            disabled={busyId === user.id || selected || user.pending || !user.isActive}
+                            onClick={() => void update(user, { role: role.key },
+                              role.key === "admin" ? `Make ${user.displayName || user.username} an Admin?\n\nAdmins can approve people, change everyone's roles, move clips to the trash and see the Admin panel.`
+                              : user.role === "admin" ? `Remove Admin rights from ${user.displayName || user.username}? They become ${role.label}.` : undefined)}
+                            className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${selected ? `${role.style} text-white shadow-sm` : "text-slate-600 hover:bg-white disabled:hover:bg-transparent"} disabled:cursor-default`}>
+                            {role.label}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </td>
                   <td className="px-3 py-3 text-xs text-slate-500">{user.lastLoginAt ? formatDate(user.lastLoginAt, true) : "Never"}</td>
                   <td className="px-5 py-3 text-right">
