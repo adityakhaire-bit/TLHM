@@ -12,12 +12,13 @@ export const GET = route(async (request) => {
     orderBy: [{ isActive: "desc" }, { createdAt: "asc" }],
     select: {
       id: true, username: true, displayName: true, email: true, role: true, isActive: true,
-      lastLoginAt: true, createdAt: true, firebaseUid: true, passwordHash: true, avatarUrl: true,
+      lastLoginAt: true, createdAt: true, approvedAt: true, firebaseUid: true, passwordHash: true, avatarUrl: true,
     },
   });
   return ok({
-    users: users.map(({ firebaseUid, passwordHash, ...user }) => ({
+    users: users.map(({ firebaseUid, passwordHash, approvedAt, ...user }) => ({
       ...user,
+      pending: !approvedAt,
       signInMethods: [...(passwordHash ? ["password"] : []), ...(firebaseUid ? ["google"] : [])],
     })),
   });

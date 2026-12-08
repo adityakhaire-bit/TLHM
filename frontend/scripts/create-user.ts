@@ -46,11 +46,11 @@ async function main() {
   const passwordHash = await hashPassword(password);
   const existing = await prisma.user.findUnique({ where: { username } });
   if (existing) {
-    await prisma.user.update({ where: { username }, data: { passwordHash, role: role as (typeof ROLES)[number], isActive: true, ...(displayName ? { displayName } : {}) } });
+    await prisma.user.update({ where: { username }, data: { passwordHash, role: role as (typeof ROLES)[number], isActive: true, approvedAt: new Date(), ...(displayName ? { displayName } : {}) } });
     await prisma.session.deleteMany({ where: { userId: existing.id } });
     console.log(`Updated user "${username}" (role ${role}); existing sessions were signed out.`);
   } else {
-    await prisma.user.create({ data: { username, role: role as (typeof ROLES)[number], displayName: displayName || username, passwordHash } });
+    await prisma.user.create({ data: { username, role: role as (typeof ROLES)[number], displayName: displayName || username, passwordHash, approvedAt: new Date() } });
     console.log(`Created user "${username}" with role ${role}.`);
   }
 }

@@ -9,6 +9,7 @@ import { UsersTable } from "../users/users-table";
 type Overview = {
   storage: { ok: boolean; message: string | null; totalBytes?: number; freeBytes?: number; percentUsed?: number };
   users: { total: number; byRole: Record<string, number> };
+  pendingUsers: { id: number; displayName: string; email: string | null; username: string; createdAt: string }[];
   media: { count: number; bytes: number; trashed: number; videos: number; analysed: number };
   jobs: Record<string, number>;
   failedJobs: { id: number; jobType: string; errorMessage: string | null; attempts: number; media: { id: string; title: string } }[];
@@ -86,6 +87,12 @@ function OverviewTab({ onOpen }: { onOpen: (tab: Tab) => void }) {
     catch (cause) { setError(errorMessage(cause)); }
     finally { setBusy(""); }
   }
+  async function approve(id: number) {
+    setBusy(`user${id}`);
+    try { await api(`/api/users/${id}`, { method: "PATCH", json: { approved: true } }); await load(); }
+    catch (cause) { setError(errorMessage(cause)); }
+    finally { setBusy(""); }
+  }
   async function retry(id: number) {
     setBusy(`job${id}`);
     try { await api(`/api/jobs/${id}/retry`, { method: "POST" }); await load(); }
@@ -105,6 +112,20 @@ function OverviewTab({ onOpen }: { onOpen: (tab: Tab) => void }) {
   return (
     <div className="space-y-6">
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+      {data.pendingUsers.length > 0 && (
+        <section className="rounded-2xl border border-amber-300 bg-amber-50 p-5">
+          <h2 className="text-sm font-semibold text-amber-900">{data.pendingUsers.length} {data.pendingUsers.length === 1 ? "person is" : "people are"} waiting for approval</h2>
+          <p className="mt-0.5 text-xs text-amber-800">They created an account. Approve them and they can sign in right away as viewers (you can change the role under People & access).</p>
+          <ul className="mt-3 divide-y divide-amber-200/70">
+            {data.pendingUsers.map((person) => (
+              <li key={person.id} className="flex flex-wrap items-center justify-between gap-3 py-2 text-sm">
+                <span><b className="font-medium">{person.displayName || person.username}</b> <span className="text-slate-600">{person.email}</span> <span className="text-xs text-slate-500">· signed up {when(person.createdAt)}</span></span>
+                <button type="button" disabled={busy === `user${person.id}`} onClick={() => void approve(person.id)} style={{ color: "#fff" }} className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium disabled:opacity-50">Approve</button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {cards.map((card) => (
           <button key={card.label} type="button" disabled={!card.tab} onClick={() => card.tab && onOpen(card.tab)}

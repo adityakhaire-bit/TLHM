@@ -14,6 +14,7 @@ type UserRow = {
   createdAt: string;
   avatarUrl: string | null;
   signInMethods: ("password" | "google")[];
+  pending: boolean;
 };
 
 const ROLE_HELP = {
@@ -28,12 +29,16 @@ export function UsersTable({ currentUserId, allowedDomains }: { currentUserId: n
   const [busyId, setBusyId] = useState<number | null>(null);
 
   const load = useCallback(async () => {
-    try { setUsers((await api<{ users: UserRow[] }>("/api/users")).users); setError(""); }
+    try {
+      const list = (await api<{ users: UserRow[] }>("/api/users")).users;
+      setUsers([...list.filter((u) => u.pending), ...list.filter((u) => !u.pending)]);
+      setError("");
+    }
     catch (cause) { setError(errorMessage(cause, "Could not load users")); }
   }, []);
   useEffect(() => { void load(); }, [load]);
 
-  async function update(user: UserRow, changes: Partial<Pick<UserRow, "role" | "isActive" | "email">>, confirmText?: string) {
+  async function update(user: UserRow, changes: Partial<Pick<UserRow, "role" | "isActive" | "email">> & { approved?: true }, confirmText?: string) {
     if (confirmText && !window.confirm(confirmText)) return;
     setBusyId(user.id); setError("");
     try { await api(`/api/users/${user.id}`, { method: "PATCH", json: changes }); await load(); }
@@ -45,7 +50,7 @@ export function UsersTable({ currentUserId, allowedDomains }: { currentUserId: n
     <section className="rounded-xl border border-[#e8ebef] bg-white">
       <div className="border-b border-slate-100 px-5 py-3.5 text-xs leading-5 text-slate-500">
         {allowedDomains.length ? <>People with a Google account at <b>{allowedDomains.map((d) => `@${d}`).join(", ")}</b> can sign in with Google and start as <b>viewer</b>.</> : <>Google sign-in is turned off (no allowed email domain configured).</>}
-        Change their role here. Changing a role or deactivating signs that person out immediately.
+        New sign-ups appear at the top as <b>Waiting for approval</b>: click Approve and they can sign in straight away (no email needed). Changing a role or deactivating signs that person out immediately.
       </div>
       {error && <p role="alert" className="border-b border-red-100 bg-red-50 px-5 py-3 text-sm text-red-700">{error}</p>}
       {!users ? <p className="p-8 text-center text-sm text-slate-500">Loading users…</p> : (
@@ -56,7 +61,7 @@ export function UsersTable({ currentUserId, allowedDomains }: { currentUserId: n
             </thead>
             <tbody>
               {users.map((user) => (
-                <tr key={user.id} className={`border-t border-slate-100 ${user.isActive ? "" : "opacity-60"}`}>
+                <tr key={user.id} className={`border-t border-slate-100 ${user.pending ? "bg-amber-50/60" : user.isActive ? "" : "opacity-60"}`}>
                   <td className="px-5 py-3">
                     <div className="flex items-center gap-3">
                       {user.avatarUrl
@@ -66,6 +71,7 @@ export function UsersTable({ currentUserId, allowedDomains }: { currentUserId: n
                       <div className="min-w-0">
                         <p className="truncate font-medium">{user.displayName || user.username}{user.id === currentUserId && <span className="ml-2 text-[10px] font-normal text-slate-400">(you)</span>}</p>
                         <p className="truncate text-xs text-slate-500">{user.email ?? `@${user.username}`}</p>
+                        {user.pending && <p className="mt-0.5 text-[11px] font-medium text-amber-800">Waiting for approval · signed up {formatDate(user.createdAt, true)}</p>}
                       </div>
                     </div>
                   </td>
@@ -79,7 +85,12 @@ export function UsersTable({ currentUserId, allowedDomains }: { currentUserId: n
                   </td>
                   <td className="px-3 py-3 text-xs text-slate-500">{user.lastLoginAt ? formatDate(user.lastLoginAt, true) : "Never"}</td>
                   <td className="px-5 py-3 text-right">
-                    {user.isActive
+                    {user.pending ? (
+                      <span className="inline-flex gap-1.5">
+                        <button type="button" disabled={busyId === user.id} onClick={() => void update(user, { approved: true })} className="rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50" style={{ color: "#fff" }}>Approve</button>
+                        <button type="button" disabled={busyId === user.id} onClick={() => void update(user, { isActive: false }, `Reject ${user.email ?? user.username}? They will not be able to sign in.`)} className="rounded-md border border-slate-200 px-2.5 py-1.5 text-xs text-slate-600 hover:border-red-200 hover:text-red-700">Reject</button>
+                      </span>
+                    ) : user.isActive
                       ? <button type="button" disabled={busyId === user.id || user.id === currentUserId} onClick={() => void update(user, { isActive: false }, `Deactivate ${user.displayName || user.username}? They will be signed out and cannot sign in until reactivated.`)} className="rounded-md border border-slate-200 px-2.5 py-1.5 text-xs text-slate-600 hover:border-red-200 hover:text-red-700 disabled:opacity-40">Deactivate</button>
                       : <button type="button" disabled={busyId === user.id} onClick={() => void update(user, { isActive: true })} className="rounded-md bg-[#182230] px-2.5 py-1.5 text-xs font-medium text-white">Reactivate</button>}
                   </td>

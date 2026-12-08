@@ -8,6 +8,7 @@ export const runtime = "nodejs";
 const patchSchema = z.object({
   role: z.enum(["admin", "editor", "viewer"]).optional(),
   isActive: z.boolean().optional(),
+  approved: z.literal(true).optional(),
   displayName: z.string().trim().max(120).optional(),
   email: z.string().trim().toLowerCase().email().max(255).nullable().optional(),
 }).refine((value) => Object.keys(value).length > 0, "Nothing to update");
@@ -18,7 +19,7 @@ export const PATCH = route<{ params: Promise<{ id: string }> }>(async (request, 
   const id = parseId((await params).id, "user id");
   const parsed = patchSchema.safeParse(await readJson(request));
   if (!parsed.success) throw new ApiError(400, "Invalid changes", "invalid_body", z.flattenError(parsed.error).fieldErrors);
-  const changes = parsed.data;
+  const { approved, ...changes } = parsed.data;
 
   if (id === admin.id && (changes.isActive === false || (changes.role && changes.role !== "admin"))) {
     throw new ApiError(400, "You cannot remove your own admin access. Ask another admin.", "self_lockout");
@@ -37,7 +38,7 @@ export const PATCH = route<{ params: Promise<{ id: string }> }>(async (request, 
 
   const user = await prisma.user.update({
     where: { id },
-    data: changes,
+    data: { ...changes, ...(approved ? { approvedAt: new Date(), isActive: true } : {}) },
     select: { id: true, username: true, displayName: true, email: true, role: true, isActive: true },
   });
   // Deactivating or changing a role signs the person out everywhere, so the change applies immediately.

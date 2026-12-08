@@ -36,7 +36,7 @@ const PROVIDERS: FirebaseProvider[] = ["google.com", "password"];
  * Rules for both: fresh sign-in, VERIFIED email (for email/password this means the person clicked the
  * link Firebase emailed them, proving they own the mailbox), and an allowed email domain.
  */
-export async function verifyFirebaseIdToken(idToken: string): Promise<GoogleIdentity & { provider: FirebaseProvider }> {
+export async function verifyFirebaseIdToken(idToken: string): Promise<GoogleIdentity & { provider: FirebaseProvider; emailVerified: boolean }> {
   const domains = allowedDomains();
   if (domains.length === 0) throw new ApiError(503, "Company sign-in is turned off on this server", "firebase_disabled");
 
@@ -55,12 +55,11 @@ export async function verifyFirebaseIdToken(idToken: string): Promise<GoogleIden
   if (!isAllowedEmail(email, domains)) {
     throw new ApiError(403, `Only ${domains.map((d) => `@${d}`).join(", ")} accounts can sign in to Terence Media Hub.`, "domain_not_allowed");
   }
-  if (decoded.email_verified !== true) {
-    throw new ApiError(403, provider === "password"
-      ? "Please confirm your email first: open the verification link we sent you, then sign in again."
-      : "Your Google account email is not verified", "email_not_verified");
-  }
-  return { uid: decoded.uid, email, name: (decoded.name as string | undefined) ?? email.split("@")[0], picture: (decoded.picture as string | undefined) ?? null, provider };
+  // Email + password accounts whose email is not confirmed yet are returned with emailVerified false: the
+  // caller then only lets them in once an admin has approved the account (see firebase-session.ts).
+  const emailVerified = decoded.email_verified === true;
+  if (!emailVerified && provider !== "password") throw new ApiError(403, "Your Google account email is not verified", "email_not_verified");
+  return { uid: decoded.uid, email, name: (decoded.name as string | undefined) ?? email.split("@")[0], picture: (decoded.picture as string | undefined) ?? null, provider, emailVerified };
 }
 
 /** Google-only variant kept for the /api/auth/google route. */

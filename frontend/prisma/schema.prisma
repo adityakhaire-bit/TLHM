@@ -85,6 +85,8 @@ model User {
   avatarUrl    String?   @map("avatar_url") @db.VarChar(1024)
   role         Role      @default(viewer)
   isActive     Boolean   @default(true) @map("is_active")
+  // When an admin approved the account, or the person confirmed their email. Null = waiting for approval.
+  approvedAt   DateTime? @map("approved_at")
   lastLoginAt  DateTime? @map("last_login_at")
   createdAt    DateTime  @default(now()) @map("created_at")
   updatedAt    DateTime  @updatedAt @map("updated_at")

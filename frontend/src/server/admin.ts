@@ -25,9 +25,13 @@ export async function adminOverview(requestHost: string | null) {
     }),
     lanGuestEnabled(),
   ]);
-  const videos = await prisma.mediaFile.count({ where: { deletedAt: null, mediaType: "video" } });
+  const [videos, pendingUsers] = await Promise.all([
+    prisma.mediaFile.count({ where: { deletedAt: null, mediaType: "video" } }),
+    prisma.user.findMany({ where: { approvedAt: null, isActive: true }, orderBy: { createdAt: "asc" }, select: { id: true, displayName: true, email: true, username: true, createdAt: true } }),
+  ]);
   return {
     storage: { ok: storage.ok, message: storage.ok ? null : storage.message, ...(disk ?? {}) },
+    pendingUsers,
     users: { total: users, byRole: Object.fromEntries(roles.map((row) => [row.role, row._count._all])) },
     media: { count: media._count._all, bytes: Number(media._sum.fileSize ?? 0), trashed, videos, analysed },
     jobs: Object.fromEntries(jobs.map((row) => [row.status, row._count._all])),

@@ -25,11 +25,24 @@ export async function firebaseSignIn(request: Request) {
   return sessionFromIdToken(parsed.data.idToken, request);
 }
 
-/** Verifies a Firebase ID token (verified email, allowed domain) and opens a TMH session for it. */
-export async function sessionFromIdToken(idToken: string, request: Request) {
-  const identity = await verifyFirebaseIdToken(idToken);
+type Identity = Awaited<ReturnType<typeof verifyFirebaseIdToken>>;
 
-  let user = await prisma.user.findFirst({ where: { OR: [{ firebaseUid: identity.uid }, { email: identity.email }] } });
+export const AWAITING_APPROVAL_MESSAGE =
+  "Your account is waiting for an administrator to approve it. Ask an admin to approve you in the Admin panel, or open the confirmation link we emailed you (check Spam too). Then sign in again.";
+
+/**
+ * Finds or creates the TMH account for a Firebase identity.
+ * - A confirmed email (or Google) may link to an existing account with the same email, and is approved automatically.
+ * - An UNconfirmed email may only use an account already tied to this exact Firebase user, or create a new
+ *   account that waits for an admin's approval. It can never take over an existing account by email.
+ */
+export async function upsertLocalUser(identity: Identity) {
+  let user = identity.emailVerified
+    ? await prisma.user.findFirst({ where: { OR: [{ firebaseUid: identity.uid }, { email: identity.email }] } })
+    : await prisma.user.findFirst({ where: { firebaseUid: identity.uid } });
+  if (!user && !identity.emailVerified && await prisma.user.findFirst({ where: { email: identity.email }, select: { id: true } })) {
+    throw new ApiError(403, "An account with this email already exists. Open the confirmation link we emailed you (check Spam), or ask an admin.", "email_not_verified");
+  }
   if (user) {
     if (user.firebaseUid && user.firebaseUid !== identity.uid) {
       throw new ApiError(409, "This email is already linked to a different sign-in. Ask an administrator.", "account_conflict");
@@ -41,6 +54,7 @@ export async function sessionFromIdToken(idToken: string, request: Request) {
         email: identity.email,
         ...(identity.picture ? { avatarUrl: identity.picture } : {}),
         ...(user.displayName ? {} : { displayName: identity.name.slice(0, 120) }),
+        ...(identity.emailVerified && !user.approvedAt ? { approvedAt: new Date() } : {}),
       },
     });
   } else {
@@ -48,13 +62,21 @@ export async function sessionFromIdToken(idToken: string, request: Request) {
     let username = base;
     for (let n = 2; await prisma.user.findUnique({ where: { username } }); n++) username = `${base}-${n}`;
     user = await prisma.user.create({
-      data: { username, displayName: identity.name.slice(0, 120), email: identity.email, firebaseUid: identity.uid, avatarUrl: identity.picture, role: "viewer", passwordHash: null },
+      data: { username, displayName: identity.name.slice(0, 120), email: identity.email, firebaseUid: identity.uid, avatarUrl: identity.picture, role: "viewer", passwordHash: null,
+        approvedAt: identity.emailVerified ? new Date() : null },
     });
   }
+  return user;
+}
+
+/** Verifies a Firebase ID token (allowed domain; confirmed email or admin approval) and opens a TMH session for it. */
+export async function sessionFromIdToken(idToken: string, request: Request) {
+  const user = await upsertLocalUser(await verifyFirebaseIdToken(idToken));
+  if (!user.approvedAt) throw new ApiError(403, AWAITING_APPROVAL_MESSAGE, "awaiting_approval");
   if (!user.isActive) throw new ApiError(403, "Your account has been deactivated. Ask an administrator.", "account_inactive");
 
   const { token, expiresAt } = await createSession(user.id, request);
-  const response = ok({ user: { id: user.id, username: user.username, displayName: user.displayName, role: user.role }, provider: identity.provider });
+  const response = ok({ user: { id: user.id, username: user.username, displayName: user.displayName, role: user.role } });
   response.cookies.set(SESSION_COOKIE, token, sessionCookieOptions(expiresAt));
   return response;
 }

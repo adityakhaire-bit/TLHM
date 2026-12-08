@@ -50,8 +50,9 @@ export function LoginForm({ googleDomains }: { googleDomains: string[] }) {
       await api("/api/auth/email/signin", { method: "POST", json: { email: email.trim(), password } });
       window.location.href = "/";
     } catch (cause) {
+      const waiting = cause instanceof ApiRequestError && cause.code === "awaiting_approval";
       setUnverified(cause instanceof ApiRequestError && cause.code === "email_not_verified");
-      setNotice({ kind: "error", text: errorMessage(cause, "Sign-in failed") });
+      setNotice({ kind: waiting ? "info" : "error", text: errorMessage(cause, "Sign-in failed") });
       setBusy("");
     }
   }
@@ -68,8 +69,7 @@ export function LoginForm({ googleDomains }: { googleDomains: string[] }) {
     try {
       await api("/api/auth/email/signup", { method: "POST", json: { name, email: email.trim(), password } });
       setMode("signin");
-      setPassword("");
-      setNotice({ kind: "success", text: `Account created. We sent a confirmation link to ${email.trim()}. Open it (check spam too), then sign in here.` });
+      setNotice({ kind: "success", text: `Account created for ${email.trim()}. An admin needs to approve it — tell them you signed up. As soon as they approve you, sign in here with this password. (You can also open the confirmation link we emailed you, if it arrives.)` });
     } catch (cause) {
       setNotice({ kind: "error", text: errorMessage(cause, "Could not create the account") });
     } finally { setBusy(""); }

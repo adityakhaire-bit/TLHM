@@ -1,10 +1,10 @@
 import { z } from "zod";
 import { assertNotThrottled, clearLoginFailures, loginThrottleKey, recordLoginFailure } from "./auth";
-import { sessionFromIdToken, assertSameOriginPost } from "./firebase-session";
+import { sessionFromIdToken, assertSameOriginPost, upsertLocalUser } from "./firebase-session";
 import {
   firebaseSendPasswordReset, firebaseSendVerification, firebaseSetDisplayName, firebaseSignInWithPassword, firebaseSignUp, loginReturnUrl,
 } from "./firebase-rest";
-import { allowedDomains, isAllowedEmail } from "./google-auth";
+import { allowedDomains, isAllowedEmail, verifyFirebaseIdToken } from "./google-auth";
 import { ApiError, ok, readJson } from "./http";
 
 const email = z.string().trim().toLowerCase().email().max(255);
@@ -23,7 +23,11 @@ async function parse<T extends z.ZodTypeAny>(request: Request, schema: T): Promi
   return parsed.data;
 }
 
-/** Create a Firebase account and send the confirmation email. No TMH account exists until the email is confirmed. */
+/**
+ * Create a Firebase account and a TMH account that waits for approval. The person can sign in as soon as an
+ * admin approves them, or after clicking the confirmation email (whichever comes first). The email is a bonus:
+ * if Google cannot send it, sign-up still succeeds.
+ */
 export async function emailSignUp(request: Request) {
   const body = await parse(request, z.object({ name: z.string().trim().min(1).max(120), email, password: z.string().min(10, "Use at least 10 characters").max(200) }));
   requireAllowedEmail(body.email);
@@ -32,8 +36,10 @@ export async function emailSignUp(request: Request) {
   recordLoginFailure(key); // counts toward the limit so sign-up cannot be used to spam emails
   const account = await firebaseSignUp(body.email, body.password);
   await firebaseSetDisplayName(account.idToken, body.name).catch(() => {});
-  await firebaseSendVerification(account.idToken, loginReturnUrl(request, "verified=1"));
-  return ok({ sent: true, email: body.email }, 201);
+  const identity = await verifyFirebaseIdToken(account.idToken);
+  await upsertLocalUser({ ...identity, name: body.name });
+  const sent = await firebaseSendVerification(account.idToken, loginReturnUrl(request, "verified=1")).then(() => true, () => false);
+  return ok({ created: true, sent, email: body.email }, 201);
 }
 
 /** Email + password sign-in. Refuses unconfirmed emails (code email_not_verified). */
