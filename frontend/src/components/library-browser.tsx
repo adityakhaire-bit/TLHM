@@ -97,6 +97,14 @@ export function LibraryBrowser({ role, initialQuery }: { role: "admin" | "editor
     return () => { cancelled = true; };
   }, [submittedQuery]);
 
+  // /library?media=<id> opens that clip straight away (used by links from the admin panel).
+  useEffect(() => {
+    const id = initialParams.get("media");
+    if (!id || !/^[0-9a-f-]{36}$/i.test(id)) return;
+    api<{ media: MediaItem }>(`/api/media/${id}`).then((result) => setOpen(result.media)).catch((cause) => setError(errorMessage(cause, "Could not open this clip")));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   async function openMoment(moment: Moment) {
     try {
       const result = await api<{ media: MediaItem }>(`/api/media/${moment.mediaId}`);
